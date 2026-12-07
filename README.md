@@ -5,7 +5,7 @@ Telegram-бот надсилає короткий звіт Google Analytics за
 ## Railway
 
 1. New Project → Deploy from GitHub, гілка `daily-telegram-report`.
-2. У Variables додайте значення з `.env.example`. `PORT` Railway задає сам.
+2. У Variables додайте значення з `.env.example`. `GA_SERVICE_ACCOUNT_JSON` — це весь JSON-ключ сервісного акаунта, якому в обох властивостях GA4 видано роль Viewer. `PORT` Railway задає сам.
 3. Start command уже в `railway.toml`: `npm start`. Збірка відбувається під час деплою.
 4. Сервіс має лишатися увімкненим. Це не Cron Job: бот слухає команди весь день і сам шле ранковий звіт.
 

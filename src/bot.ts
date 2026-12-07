@@ -4,7 +4,7 @@ import type { Config } from "./config.js";
 import { parseRange, yesterday } from "./dates.js";
 import { formatReport } from "./format.js";
 import { loadReport } from "./report.js";
-import { Supermetrics } from "./supermetrics.js";
+import { Analytics } from "./analytics.js";
 
 const YESTERDAY = "Вчора";
 const PERIOD = "За період";
@@ -15,7 +15,7 @@ const waitingForPeriod = new Set<number>();
 
 export function createBot(config: Config): Bot {
   const bot = new Bot(config.telegramToken);
-  const client = new Supermetrics(config.supermetricsApiKey);
+  const client = new Analytics(config.serviceAccount);
 
   bot.command("start", async (ctx) => {
     const userId = ctx.from?.id;
@@ -90,7 +90,7 @@ export function createBot(config: Config): Bot {
 }
 
 export function scheduleDailyReport(bot: Bot, config: Config): void {
-  const client = new Supermetrics(config.supermetricsApiKey);
+  const client = new Analytics(config.serviceAccount);
   cron.schedule(
     config.dailyCron,
     async () => {
@@ -106,7 +106,7 @@ export function scheduleDailyReport(bot: Bot, config: Config): void {
 async function sendReport(
   api: Bot["api"],
   config: Config,
-  client: Supermetrics,
+  client: Analytics,
   chatId: number,
   range: { start: string; end: string },
 ): Promise<void> {
