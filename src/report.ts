@@ -50,7 +50,19 @@ const THREADS: DimensionFilter = {
     { field: "sessionMedium", match: "CONTAINS", value: "threads" },
   ],
 };
-const PURCHASE: DimensionFilter = { field: "eventName", match: "EXACT", value: "purchase" };
+const APP_PAYMENTS: DimensionFilter = {
+  anyOf: [
+    { field: "eventName", match: "EXACT", value: "purchase" },
+    { field: "eventName", match: "EXACT", value: "in_app_purchase" },
+    { field: "eventName", match: "EXACT", value: "app_store_subscription_renew" },
+  ],
+};
+const SITE_PAYMENTS: DimensionFilter = {
+  anyOf: [
+    { field: "eventName", match: "EXACT", value: "purchase" },
+    { field: "eventName", match: "EXACT", value: "subscribe_payment_result" },
+  ],
+};
 
 export async function loadReport(
   client: Analytics,
@@ -75,11 +87,11 @@ export async function loadReport(
     client.query(webPropertyId, ["activeUsers"], range, { filter: FACEBOOK }),
     client.query(webPropertyId, ["activeUsers"], range, { filter: THREADS }),
     client.query(webPropertyId, ["eventCount", "totalUsers"], range, { dimensions: ["eventName"] }),
-    client.query(webPropertyId, ["purchaseRevenue"], range, { dimensions: ["currencyCode"], filter: PURCHASE }),
+    client.query(webPropertyId, ["eventValue"], range, { dimensions: ["currencyCode"], filter: SITE_PAYMENTS }),
     client.query(appPropertyId, ["activeUsers", "newUsers"], range),
     client.query(appPropertyId, ["activeUsers", "newUsers"], range, { dimensions: ["platform"] }),
     client.query(appPropertyId, ["eventCount", "totalUsers"], range, { dimensions: ["eventName"] }),
-    client.query(appPropertyId, ["purchaseRevenue"], range, { dimensions: ["currencyCode"], filter: PURCHASE }),
+    client.query(appPropertyId, ["purchaseRevenue"], range, { dimensions: ["date", "hour", "eventName"], filter: APP_PAYMENTS }),
   ]);
 
   const siteEventUsers = columnMap(siteEvents, "eventName", "totalUsers");
@@ -104,7 +116,7 @@ export async function loadReport(
     apkStarts: siteEventUsers.get("apk_download_started") ?? 0,
     buyClicks: siteEventUsers.get("click_buy_subscription") ?? 0,
     appStoreClicks: siteEventUsers.get("click_app_store") ?? 0,
-    siteRevenueUah: revenue(siteMoney, "UAH"),
+    siteRevenueUah: amountInCurrency(siteMoney, "UAH"),
     appUsers: numberAt(app, "activeUsers"),
     appNewUsers: numberAt(app, "newUsers"),
     androidUsers: android?.users ?? 0,
@@ -118,7 +130,7 @@ export async function loadReport(
     onboardingSkipped: appEventUsers.get("skip_onboarding") ?? 0,
     subscriptionStarted: appEventUsers.get("subscription_started") ?? 0,
     promocode: appEventUsers.get("promocode_applied") ?? 0,
-    appRevenueUsd: revenue(appMoney, "USD"),
+    appRevenueUsd: appRevenue(appMoney),
   };
 }
 
@@ -126,12 +138,46 @@ function valueAt(table: Table, column: string, row: string[]): string {
   return row[table.columns.indexOf(column)] ?? "";
 }
 
-function revenue(table: Table, currency: string): number {
+function amountInCurrency(table: Table, currency: string): number {
   const currencyIndex = table.columns.indexOf("currencyCode");
+  const amountIndex = table.columns.indexOf("eventValue");
+  return roundMoney(
+    table.rows.reduce((sum, row) => {
+      if ((row[currencyIndex] ?? "").toUpperCase() !== currency) return sum;
+      return sum + amountAt(row, amountIndex);
+    }, 0),
+  );
+}
+
+function appRevenue(table: Table): number {
+  const dateIndex = table.columns.indexOf("date");
+  const hourIndex = table.columns.indexOf("hour");
+  const eventIndex = table.columns.indexOf("eventName");
   const amountIndex = table.columns.indexOf("purchaseRevenue");
-  return table.rows.reduce((sum, row) => {
-    if ((row[currencyIndex] ?? "").toUpperCase() !== currency) return sum;
-    const amount = Number(row[amountIndex] ?? "");
-    return sum + (Number.isFinite(amount) ? amount : 0);
-  }, 0);
+  const hours = new Map<string, { purchase: number; store: number; renew: number }>();
+  for (const row of table.rows) {
+    const key = `${row[dateIndex] ?? ""} ${row[hourIndex] ?? ""}`;
+    const bucket = hours.get(key) ?? { purchase: 0, store: 0, renew: 0 };
+    const amount = amountAt(row, amountIndex);
+    const event = row[eventIndex] ?? "";
+    if (event === "app_store_subscription_renew") bucket.renew += amount;
+    else if (event === "in_app_purchase") bucket.store += amount;
+    else bucket.purchase += amount;
+    hours.set(key, bucket);
+  }
+  let total = 0;
+  for (const bucket of hours.values()) {
+    const seen = bucket.purchase + Math.max(0, bucket.store - bucket.purchase);
+    total += seen + Math.max(0, bucket.renew - seen);
+  }
+  return roundMoney(total);
+}
+
+function amountAt(row: string[], index: number): number {
+  const amount = Number(row[index] ?? "");
+  return Number.isFinite(amount) ? amount : 0;
+}
+
+function roundMoney(amount: number): number {
+  return Math.round(amount * 100) / 100;
 }
