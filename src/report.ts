@@ -1,8 +1,6 @@
+import { Analytics, columnMap, numberAt, type DimensionFilter, type Table } from "./analytics.js";
 import type { DateRange } from "./dates.js";
 import { formatHeading } from "./dates.js";
-import { Supermetrics, columnMap, numberAt, type Table } from "./supermetrics.js";
-
-const EVENTS = "eventName,eventCount,totalUsers";
 
 export type ReportData = {
   heading: string;
@@ -33,8 +31,29 @@ export type ReportData = {
   appRevenueUsd: number;
 };
 
+const INSTAGRAM: DimensionFilter = {
+  anyOf: [
+    { field: "sessionSource", match: "CONTAINS", value: "instagram" },
+    { field: "sessionSource", match: "EXACT", value: "ig" },
+    { field: "sessionMedium", match: "CONTAINS", value: "instagram" },
+  ],
+};
+const FACEBOOK: DimensionFilter = {
+  anyOf: [
+    { field: "sessionSource", match: "CONTAINS", value: "facebook" },
+    { field: "sessionMedium", match: "CONTAINS", value: "facebook" },
+  ],
+};
+const THREADS: DimensionFilter = {
+  anyOf: [
+    { field: "sessionSource", match: "CONTAINS", value: "threads" },
+    { field: "sessionMedium", match: "CONTAINS", value: "threads" },
+  ],
+};
+const PURCHASE: DimensionFilter = { field: "eventName", match: "EXACT", value: "purchase" };
+
 export async function loadReport(
-  client: Supermetrics,
+  client: Analytics,
   webPropertyId: string,
   appPropertyId: string,
   range: DateRange,
@@ -52,15 +71,15 @@ export async function loadReport(
     appMoney,
   ] = await Promise.all([
     client.query(webPropertyId, ["activeUsers", "newUsers"], range),
-    client.query(webPropertyId, ["activeUsers"], range, "sessionSource =@ instagram OR sessionSource == ig OR sessionMedium =@ instagram"),
-    client.query(webPropertyId, ["activeUsers"], range, "sessionSource =@ facebook OR sessionMedium =@ facebook"),
-    client.query(webPropertyId, ["activeUsers"], range, "sessionSource =@ threads OR sessionMedium =@ threads"),
-    client.query(webPropertyId, EVENTS.split(","), range),
-    client.query(webPropertyId, ["currencyCode", "purchaseRevenue"], range, "eventName == purchase"),
+    client.query(webPropertyId, ["activeUsers"], range, { filter: INSTAGRAM }),
+    client.query(webPropertyId, ["activeUsers"], range, { filter: FACEBOOK }),
+    client.query(webPropertyId, ["activeUsers"], range, { filter: THREADS }),
+    client.query(webPropertyId, ["eventCount", "totalUsers"], range, { dimensions: ["eventName"] }),
+    client.query(webPropertyId, ["purchaseRevenue"], range, { dimensions: ["currencyCode"], filter: PURCHASE }),
     client.query(appPropertyId, ["activeUsers", "newUsers"], range),
-    client.query(appPropertyId, ["platform", "activeUsers", "newUsers"], range),
-    client.query(appPropertyId, EVENTS.split(","), range),
-    client.query(appPropertyId, ["currencyCode", "purchaseRevenue"], range, "eventName == purchase"),
+    client.query(appPropertyId, ["activeUsers", "newUsers"], range, { dimensions: ["platform"] }),
+    client.query(appPropertyId, ["eventCount", "totalUsers"], range, { dimensions: ["eventName"] }),
+    client.query(appPropertyId, ["purchaseRevenue"], range, { dimensions: ["currencyCode"], filter: PURCHASE }),
   ]);
 
   const siteEventUsers = columnMap(siteEvents, "eventName", "totalUsers");
